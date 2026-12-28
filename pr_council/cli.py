@@ -27,7 +27,12 @@ async def _run_review(repo: Path, ref_range: str | None) -> None:
             if event.actions.route:
                 print(f"[route] {event.author} -> {event.actions.route}")
             for call in event.get_function_calls():
-                print(f"[mcp-tool] {event.author} called {call.name}({call.args})")
+                tag = (
+                    "skill"
+                    if call.name in {"list_skills", "load_skill", "load_skill_resource"}
+                    else "mcp-tool"
+                )
+                print(f"[{tag}] {event.author} called {call.name}({call.args})")
 
         final = await runner.session_service.get_session(
             app_name="pr_council",
