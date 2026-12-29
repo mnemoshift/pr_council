@@ -7,7 +7,7 @@ from pr_council.agents.council import build_council_reviewers
 
 
 def test_council_reviewers_have_distinct_output_keys_and_toolsets(sample_repo: Path) -> None:
-    reviewers = build_council_reviewers(sample_repo, model="gemini-2.5-flash")
+    reviewers = build_council_reviewers(sample_repo, model="gemini-4-hydrogen")
 
     assert [r.name for r in reviewers] == [
         "security_reviewer",

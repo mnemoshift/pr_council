@@ -3,21 +3,72 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from google.adk.agents.context import Context
 from google.adk.runners import InMemoryRunner
+from google.adk.workflow import BaseNode, FunctionNode
 from google.genai import types
 
 from pr_council.workflow import build_pr_council_workflow, make_placeholder_branch
 
 
-async def _run_workflow(repo: Path) -> dict[str, Any]:
+def _make_stub_synthesizer(*, hallucinate_first: bool = False) -> FunctionNode:
+    def _synth(ctx: Context) -> dict[str, Any]:
+        attempt = int(ctx.state.get("review_iterations", 0)) + 1
+        file_path = "ghost.py" if (hallucinate_first and attempt == 1) else "app.py"
+        draft = {
+            "verdict": "COMMENT",
+            "summary": f"Synthesized draft #{attempt}",
+            "pr_description": "## Summary\nUpdated app.py.",
+            "findings": [
+                {
+                    "severity": "NIT",
+                    "file_path": file_path,
+                    "title": "Minor style",
+                    "recommendation": "Keep constant uppercase.",
+                }
+            ],
+        }
+        ctx.state["draft_report"] = draft
+        return draft
+
+    return FunctionNode(func=_synth, name="stub_synthesizer")
+
+
+def _make_stub_critic(*, always_revise: bool = False) -> FunctionNode:
+    def _critic(ctx: Context) -> dict[str, Any]:
+        verdict = (
+            {
+                "decision": "REVISE",
+                "issues": ["Still needs more detail"],
+                "feedback": "Expand summary.",
+            }
+            if always_revise
+            else {"decision": "APPROVE", "issues": [], "feedback": ""}
+        )
+        ctx.state["critic_verdict"] = verdict
+        return verdict
+
+    return FunctionNode(func=_critic, name="stub_critic")
+
+
+async def _run_workflow(
+    repo: Path,
+    *,
+    max_iterations: int = 2,
+    synthesizer_node: BaseNode | None = None,
+    critic_node: BaseNode | None = None,
+) -> dict[str, Any]:
     wf = build_pr_council_workflow(
         repo,
+        max_iterations=max_iterations,
         docs_node=make_placeholder_branch("docs_review"),
         council_nodes=(
             make_placeholder_branch("security", state_key="security_report"),
             make_placeholder_branch("architecture", state_key="architecture_report"),
             make_placeholder_branch("test_impact", state_key="test_report"),
         ),
+        synthesizer_node=synthesizer_node or _make_stub_synthesizer(),
+        critic_node=critic_node or _make_stub_critic(),
     )
     runner = InMemoryRunner(agent=wf, app_name="pr_council_test")
     try:
@@ -58,17 +109,34 @@ def test_routes_docs_only_for_markdown_changes(sample_repo: Path) -> None:
     assert state["final_report"]["branch"] == "docs_review"
 
 
-def test_routes_code_change_runs_parallel_council_and_joins(sample_repo: Path) -> None:
-    (sample_repo / "README.md").write_text("# Docs\n")
-    subprocess.run(["git", "add", "README.md"], cwd=sample_repo, check=True, capture_output=True)
+def test_critic_loop_catches_hallucinated_path_and_approves_on_retry(sample_repo: Path) -> None:
     (sample_repo / "app.py").write_text("VALUE = 42\n")
 
-    state = asyncio.run(_run_workflow(sample_repo))
+    state = asyncio.run(
+        _run_workflow(
+            sample_repo,
+            max_iterations=2,
+            synthesizer_node=_make_stub_synthesizer(hallucinate_first=True),
+            critic_node=_make_stub_critic(always_revise=False),
+        )
+    )
     assert state["triage_route"] == "code_change"
-    assert sorted(state["changed_file_paths"]) == ["README.md", "app.py"]
-    assert state["security_report"]["branch"] == "security"
-    assert state["architecture_report"]["branch"] == "architecture"
-    assert state["test_report"]["branch"] == "test_impact"
-    assert "## Security Review" in state["final_report"]
-    assert "## Architecture Review" in state["final_report"]
-    assert "## Test Impact Review" in state["final_report"]
+    assert state["final_report"]["iterations"] == 2
+    assert state["final_report"]["critic_approved"] is True
+    assert state["final_report"]["report"]["findings"][0]["file_path"] == "app.py"
+
+
+def test_critic_loop_stops_at_max_iterations(sample_repo: Path) -> None:
+    (sample_repo / "app.py").write_text("VALUE = 42\n")
+
+    state = asyncio.run(
+        _run_workflow(
+            sample_repo,
+            max_iterations=2,
+            synthesizer_node=_make_stub_synthesizer(hallucinate_first=False),
+            critic_node=_make_stub_critic(always_revise=True),
+        )
+    )
+    assert state["final_report"]["iterations"] == 2
+    assert state["final_report"]["critic_approved"] is False
+    assert "Still needs more detail" in state["final_report"]["remaining_feedback"]

@@ -6,8 +6,7 @@ from google.adk.models.lite_llm import LiteLlm
 
 Provider = Literal["ollama", "gemini"]
 
-# qwen4-abliterated:128k
-DEFAULT_OLLAMA_MODEL = "qwen38-abliterated:27b-16k"
+DEFAULT_OLLAMA_MODEL = "qwen4-abliterated:128k"
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
 
 

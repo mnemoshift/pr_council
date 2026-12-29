@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import json
 from pathlib import Path
 
 from google.adk.runners import InMemoryRunner
@@ -40,7 +41,11 @@ async def _run_review(repo: Path, ref_range: str | None) -> None:
             session_id=session.id,
         )
         print("\n=== FINAL REPORT ===")
-        print(final.state.get("final_report") if final else "No session state.")
+        report = final.state.get("final_report") if final else None
+        if isinstance(report, dict):
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(report or "No session state.")
     finally:
         await runner.close()
 

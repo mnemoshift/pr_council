@@ -1,0 +1,38 @@
+{
+  "eval_set_id": "pr_council_evals",
+  "name": "PR Council Multi-Agent Eval Set",
+  "eval_cases": [
+    {
+      "eval_id": "code_change_uses_mcp_and_skills",
+      "conversation": [
+        {
+          "invocation_id": "inv_1",
+          "user_content": {
+            "role": "user",
+            "parts": [
+              {
+                "text": "Review the repository changes."
+              }
+            ]
+          },
+          "intermediate_data": {
+            "tool_uses": [
+              {
+                "name": "get_diff",
+                "args": {}
+              },
+              {
+                "name": "run_lint_check",
+                "args": {}
+              },
+              {
+                "name": "load_skill",
+                "args": {}
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
